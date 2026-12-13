@@ -30,51 +30,6 @@ Travel rate aggregators must query multiple third-party hotel suppliers concurre
 
 ---
 
-## System Architecture
-
-```mermaid
-flowchart TD
-    User["User Browser (Next.js App)"] -->|"POST /api/search-hotels"| Backend["Express Backend API"]
-    User -->|"GET /api/search-hotels/:workflowId (Poll)"| Backend
-    User -->|"POST /api/search-hotels/:workflowId/cancel"| Backend
-
-    Backend -->|"Start / Describe / Cancel Workflow"| Temporal["Temporal Server / Temporal Cloud"]
-    Temporal -->|"Poll Task Queue"| Worker["Persistent Temporal Worker"]
-
-    Worker -->|"Activity 1 (Parallel): fetchSupplierAHotels"| SupA["GET /supplierA/hotels"]
-    Worker -->|"Activity 2 (Parallel): fetchSupplierBHotels"| SupB["GET /supplierB/hotels"]
-```
-
-### Execution Flow
-
-```mermaid
-sequenceDiagram
-    participant U as Frontend (TripRate)
-    participant B as Express Backend
-    participant T as Temporal Server
-    participant W as Temporal Worker
-    participant A as Supplier A API
-    participant S as Supplier B API
-
-    U->>B: POST /api/search-hotels { city, checkIn, checkOut }
-    B->>T: start(hotelRateComparisonWorkflow)
-    B-->>U: 202 Accepted { workflowId, status: RUNNING }
-
-    T->>W: Dispatch Workflow Task
-    par Parallel Supplier Activities (5s SLA)
-        W->>A: GET /supplierA/hotels (with cancellationSignal)
-        W->>S: GET /supplierB/hotels (with cancellationSignal)
-    end
-
-    A-->>W: Hotel offers (or retry on 5xx)
-    S-->>W: Hotel offers (or cancelled at 5s timeout)
-    W->>W: selectBestHotel (lowest price, Supplier A on tie)
-    W-->>T: Complete Workflow with HotelComparisonResult
-
-    U->>B: GET /api/search-hotels/:workflowId
-    B->>T: describe() + result()
-    B-->>U: 200 OK { status: COMPLETED, result }
-```
 
 ---
 
@@ -148,32 +103,7 @@ hotel-rate-comparator/
    cp .env.example .env
    ```
 
----
 
-## Environment Variables
-
-| Variable | Required | Default | Description |
-| --- | --- | --- | --- |
-| `NODE_ENV` | Optional | `development` | Runtime environment (`development`, `test`, `production`) |
-| `PORT` | Optional | `4000` | Express backend HTTP port |
-| `FRONTEND_URL` | Optional (Prod: Mandatory) | `http://localhost:3000` | Allowed CORS origin(s), comma-separated |
-| `NEXT_PUBLIC_API_BASE_URL` | Mandatory in Prod | `http://localhost:4000` | Backend base URL used by the Next.js frontend |
-| `API_BASE_URL` | Optional (Worker) | `http://localhost:4000` | Backend base URL used by Temporal activities to call supplier APIs |
-| `TEMPORAL_ADDRESS` | Mandatory | `localhost:7233` | Temporal gRPC endpoint (`<namespace>.<account>.tmprl.cloud:7233` for Cloud) |
-| `TEMPORAL_NAMESPACE` | Mandatory | `default` | Temporal namespace |
-| `TEMPORAL_TASK_QUEUE` | Mandatory | `hotel-rate-comparison-queue` | Shared task queue used by backend client and worker |
-| `TEMPORAL_API_KEY` | Mandatory for Temporal Cloud | *(empty)* | Temporal Cloud API Key (never commit to Git) |
-| `TEMPORAL_TLS` | Optional | `false` | Enables TLS (`true` automatically if `TEMPORAL_API_KEY` is set) |
-| `SUPPLIER_A_MODE` | Optional | `normal` | Supplier A simulation mode (`normal`, `delay`, `timeout`, `empty`, `error`, `fail-n`) |
-| `SUPPLIER_B_MODE` | Optional | `normal` | Supplier B simulation mode (`normal`, `delay`, `timeout`, `empty`, `error`, `fail-n`) |
-| `SUPPLIER_A_DELAY_MS` | Optional | `120` | Delay in ms for Supplier A |
-| `SUPPLIER_B_DELAY_MS` | Optional | `160` | Delay in ms for Supplier B |
-| `SUPPLIER_A_FAIL_ATTEMPTS` | Optional | `2` | Initial failures before success when `SUPPLIER_A_MODE=fail-n` |
-| `SUPPLIER_B_FAIL_ATTEMPTS` | Optional | `0` | Initial failures before success when `SUPPLIER_B_MODE=fail-n` |
-| `SUPPLIER_A_TIMEOUT_MS` | Optional | `8000` | Simulated hang duration when `SUPPLIER_A_MODE=timeout` |
-| `SUPPLIER_B_TIMEOUT_MS` | Optional | `8000` | Simulated hang duration when `SUPPLIER_B_MODE=timeout` |
-
----
 
 ## Running Locally
 
@@ -257,85 +187,12 @@ Supplier endpoints support deterministic simulation modes configured via environ
 - Calling `POST /api/search-hotels/:workflowId/cancel` invokes `handle.cancel()` on Temporal.
 - The workflow checks `CancellationScope.current().consideredCancelled` and `isCancellation(err)` so cancellation errors are **never swallowed**—outstanding supplier activities are aborted immediately and the workflow transitions to `CANCELLED`.
 
-### Deterministic Tie-Breaking
-- Built-in dataset cities demonstrate every comparison outcome:
-  - `Delhi` / `Goa`: Supplier B is cheaper
-  - `Mumbai` / `Jaipur`: Supplier A is cheaper
-  - `Bengaluru`: Both suppliers return `₹3,800` — **Supplier A** is deterministically selected (`tieBreakApplied: true`).
 
 ---
 
-## API Documentation
 
-### `POST /api/search-hotels`
-Starts a new `hotelRateComparisonWorkflow` execution.
 
-**Request:**
-```json
-{
-  "city": "Delhi",
-  "checkIn": "2026-12-20",
-  "checkOut": "2026-12-23"
-}
-```
 
-**Response (`202 Accepted`):**
-```json
-{
-  "workflowId": "hotel-search-delhi-1765600000000-a1b2c3d4",
-  "status": "RUNNING",
-  "searchParams": {
-    "city": "Delhi",
-    "checkIn": "2026-12-20",
-    "checkOut": "2026-12-23"
-  }
-}
-```
-
-### `GET /api/search-hotels/:workflowId`
-Returns current status (`RUNNING`, `COMPLETED`, `CANCELLED`, `FAILED`, `TIMED_OUT`) and final comparison result once completed.
-
-**Response (`200 OK`):**
-```json
-{
-  "workflowId": "hotel-search-delhi-1765600000000-a1b2c3d4",
-  "status": "COMPLETED",
-  "result": {
-    "success": true,
-    "bestHotel": {
-      "hotelId": "HOTEL_101",
-      "name": "Hotel Sunrise",
-      "price": 4200,
-      "currency": "INR",
-      "city": "Delhi",
-      "supplier": "Supplier B"
-    },
-    "supplierResults": [
-      {
-        "supplier": "Supplier A",
-        "status": "SUCCESS",
-        "durationMs": 124,
-        "attempts": 1
-      },
-      {
-        "supplier": "Supplier B",
-        "status": "SUCCESS",
-        "durationMs": 165,
-        "attempts": 1
-      }
-    ],
-    "metadata": {
-      "workflowId": "hotel-search-delhi-1765600000000-a1b2c3d4",
-      "city": "Delhi",
-      "checkIn": "2026-12-20",
-      "checkOut": "2026-12-23",
-      "completedAt": "2026-12-13T12:00:00.000Z",
-      "partialSuccess": false,
-      "tieBreakApplied": false
-    }
-  }
-}
-```
 
 ### `POST /api/search-hotels/:workflowId/cancel`
 Requests graceful cancellation of an active workflow. Returns `409 Conflict` if already completed.
