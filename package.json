@@ -1,0 +1,43 @@
+{
+  "name": "hotel-rate-comparator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TripRate — Smart Hotel Rate Comparator powered by Temporal.io Workflows",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev-all.mjs",
+    "dev:frontend": "npm run dev --workspace=@hotel-rate-comparator/frontend",
+    "dev:backend": "npm run dev --workspace=@hotel-rate-comparator/backend",
+    "dev:worker": "npm run dev --workspace=@hotel-rate-comparator/worker",
+    "build": "npm run build:packages && npm run build:apps",
+    "build:packages": "npm run build --workspace=@hotel-rate-comparator/shared && npm run build --workspace=@hotel-rate-comparator/temporal",
+    "build:apps": "npm run build --workspace=@hotel-rate-comparator/backend && npm run build --workspace=@hotel-rate-comparator/worker && npm run build --workspace=@hotel-rate-comparator/frontend",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit tests/integration",
+    "test:workflow": "vitest run tests/workflows",
+    "lint": "eslint apps packages tests",
+    "typecheck": "npm run typecheck --workspace=@hotel-rate-comparator/shared && npm run typecheck --workspace=@hotel-rate-comparator/temporal && npm run typecheck --workspace=@hotel-rate-comparator/backend && npm run typecheck --workspace=@hotel-rate-comparator/worker && npm run typecheck --workspace=@hotel-rate-comparator/frontend"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.21.0",
+    "@temporalio/testing": "1.28.0",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.2.0",
+    "@testing-library/user-event": "^14.6.0",
+    "@types/node": "^20.17.24",
+    "@vitejs/plugin-react": "^4.3.4",
+    "eslint": "^9.21.0",
+    "jsdom": "^26.0.0",
+    "supertest": "^7.0.0",
+    "@types/supertest": "^6.0.2",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.26.1",
+    "vitest": "^3.2.7"
+  },
+  "engines": {
+    "node": ">=20.9.0"
+  }
+}

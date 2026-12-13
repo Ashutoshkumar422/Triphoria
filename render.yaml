@@ -1,0 +1,48 @@
+services:
+  - type: web
+    name: triprate-backend
+    runtime: node
+    plan: starter
+    buildCommand: npm install && npm run build:packages && npm run build --workspace=@hotel-rate-comparator/backend
+    startCommand: npm run start --workspace=@hotel-rate-comparator/backend
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 4000
+      - key: FRONTEND_URL
+        sync: false
+      - key: TEMPORAL_ADDRESS
+        sync: false
+      - key: TEMPORAL_NAMESPACE
+        sync: false
+      - key: TEMPORAL_TASK_QUEUE
+        value: hotel-rate-comparison-queue
+      - key: TEMPORAL_API_KEY
+        sync: false
+      - key: TEMPORAL_TLS
+        value: "true"
+
+  - type: worker
+    name: triprate-temporal-worker
+    runtime: node
+    plan: starter
+    buildCommand: npm install && npm run build:packages && npm run build --workspace=@hotel-rate-comparator/worker
+    startCommand: npm run start --workspace=@hotel-rate-comparator/worker
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: API_BASE_URL
+        sync: false
+      - key: TEMPORAL_ADDRESS
+        sync: false
+      - key: TEMPORAL_NAMESPACE
+        sync: false
+      - key: TEMPORAL_TASK_QUEUE
+        value: hotel-rate-comparison-queue
+      - key: TEMPORAL_API_KEY
+        sync: false
+      - key: TEMPORAL_TLS
+        value: "true"
+

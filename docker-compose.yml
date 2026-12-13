@@ -1,0 +1,69 @@
+services:
+  temporal:
+    image: temporalio/temporal:latest
+    container_name: triprate-temporal
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--ui-ip", "0.0.0.0"]
+    ports:
+      - "7233:7233"
+      - "8233:8233"
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "namespace", "describe", "--namespace", "default", "--address", "localhost:7233"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend
+    container_name: triprate-backend
+    depends_on:
+      temporal:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      FRONTEND_URL: http://localhost:3000
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: default
+      TEMPORAL_TASK_QUEUE: hotel-rate-comparison-queue
+      SUPPLIER_A_MODE: ${SUPPLIER_A_MODE:-normal}
+      SUPPLIER_B_MODE: ${SUPPLIER_B_MODE:-normal}
+      SUPPLIER_A_DELAY_MS: ${SUPPLIER_A_DELAY_MS:-120}
+      SUPPLIER_B_DELAY_MS: ${SUPPLIER_B_DELAY_MS:-160}
+      SUPPLIER_A_FAIL_ATTEMPTS: ${SUPPLIER_A_FAIL_ATTEMPTS:-2}
+    ports:
+      - "4000:4000"
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.worker
+    container_name: triprate-worker
+    depends_on:
+      temporal:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: default
+      TEMPORAL_TASK_QUEUE: hotel-rate-comparison-queue
+      API_BASE_URL: http://backend:4000
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.frontend
+      args:
+        NEXT_PUBLIC_API_BASE_URL: http://localhost:4000
+    container_name: triprate-frontend
+    depends_on:
+      - backend
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:4000
+    ports:
+      - "3000:3000"
+
